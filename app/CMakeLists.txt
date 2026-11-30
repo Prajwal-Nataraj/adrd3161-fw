@@ -14,6 +14,7 @@ target_sources(app PRIVATE
 	src/cia402.c
 	src/tmc9660_params.c
 	src/lloyd_machine.c
+	src/od_callbacks.c
 )
 
 zephyr_include_directories(objdict)

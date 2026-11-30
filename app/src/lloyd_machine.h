@@ -6,6 +6,8 @@
 #ifndef LLOYD_MACHINE_H
 #define LLOYD_MACHINE_H
 
+#include <zephyr/drivers/gpio.h>
+
 /* Safety Doors, Limit Switches */
 #define FRONT_DOOR_PIN  7
 #define REAR_DOOR_PIN   8

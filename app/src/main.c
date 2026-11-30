@@ -12,14 +12,13 @@
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/fs/zms.h>
 #include <canopennode.h>
-#include <app_version.h>
 
 #include <app/drivers/misc/tmc9660/tmc9660.h>
 
 #include "cia402.h"
 #include "cia402_impl.h"
 #include "OD.h"
-#include "tmc9660_params.h"
+#include "od_callbacks.h"
 
 #include "bodge.h"
 #include "lloyd_machine.h"
@@ -356,7 +355,6 @@ static void can_debug_state() {
 int main()
 {
     int err = -1;
-    bool machineConfigured = false;
 
     LOG_INF("Firmware git revision %s", OD_PERSIST_COMM.x100A_manufacturerSoftwareVersion);
     LOG_INF("Serial number %d", OD_PERSIST_COMM.x1018_identity.serialNumber);
@@ -453,6 +451,9 @@ int main()
         goto fail;
     }
 
+    /* Initialize OD callbacks for custom read/write handlers */
+    OD_callbacks_init();
+
     // Main loop for housekeeping
     while(true) {
         can_debug_state();
@@ -479,11 +480,6 @@ int main()
             Set_LloydMD_Fault((uint32_t)OD_APP_SHADOW.x212B_GENERAL_ERROR_FLAGS,
                                (uint32_t)OD_APP_SHADOW.x212C_GDRV_ERROR_FLAGS);
             set_error_flags = false;
-        }
-
-        if ((0x00 != OD_RAM.x6800_machineType) && (false == machineConfigured)) {
-            conf_LloydMachine(OD_RAM.x6800_machineType);
-            machineConfigured = true;
         }
 
         k_msleep(1);
