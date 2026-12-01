@@ -21,8 +21,8 @@
 
 /* Fault bits */
 #define DRIVE_RESET            BIT(0)
-#define SHORT_CIRCUIT          BIT(2)
 #define DRIVE_INTERNAL_ERROR   BIT(1)
+#define SHORT_CIRCUIT          BIT(2)
 #define OVER_CURRENT           BIT(3)
 #define UNDER_VOLTAGE          BIT(4)
 #define OVER_VOLTAGE           BIT(5)
