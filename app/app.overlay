@@ -10,9 +10,14 @@
         #address-cells = <0x1>;
         #size-cells = <0x1>;
 
-        program_partition: partition@0 {
+        boot_partition: partition@0 {
+            label = "boot";
+            reg = <0 0x8000>;
+        };
+
+        program_partition: partition@8000 {
             label = "program";
-            reg = <0 0x3c000>;
+            reg = <0x8000 0x34000>;
         };
 
         storage_partition: partition@3c000 {
@@ -21,9 +26,9 @@
         };
 
         /* Inform linker: */
-        memory@10000000 {
+        memory@10008000 {
             compatible = "zephyr,memory-region";
-            reg = <0x10000000 0x3c000>;
+            reg = <0x10008000 0x34000>;
             zephyr,memory-region = "FLASH";
         };
 

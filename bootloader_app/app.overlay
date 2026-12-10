@@ -1,0 +1,40 @@
+&flash0 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        boot_partition: partition@0 {
+            label = "boot";
+            reg = <0x0 0x8000>;
+        };
+
+        program_partition: partition@8000 {
+            label = "program";
+            reg = <0x8000 0x34000>;
+        };
+
+        storage_partition: partition@3c000 {
+            label = "storage";
+            reg = <0x3c000 0x4000>;
+        };
+
+        memory@10000000 {
+            compatible = "zephyr,memory-region";
+            reg = <0x10000000 0x8000>;
+            zephyr,memory-region = "FLASH";
+        };
+    };
+};
+
+
+/ {
+    boot_buttons {
+        compatible = "gpio-keys";
+
+        boot_pin: boot_pin_0 {
+            gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+            label = "Boot Assert";
+        };
+    };
+};

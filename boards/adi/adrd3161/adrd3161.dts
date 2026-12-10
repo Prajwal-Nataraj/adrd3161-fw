@@ -105,7 +105,7 @@
 
 &can0 {
     status = "okay";
-    pinctrl-0 = <&can0b_rx_p0_6 &can0b_tx_p0_9>;
+    pinctrl-0 = <&can0b_rx_p0_15 &can0b_tx_p0_16>;
     pinctrl-names = "default";
     bitrate = <1000000>;
     sample-point = <850>;
