@@ -7,4 +7,6 @@ project(bootloader)
 target_sources(app PRIVATE
     src/main.c
     src/uart_update.c
+    src/flash_update.c
+    src/firmware_metadata.c
 )

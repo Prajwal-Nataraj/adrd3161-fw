@@ -8,7 +8,7 @@ import serial
 
 
 BLOCK_SIZE = 256
-APP_MAX_SIZE = 0x34000
+APP_MAX_SIZE = 0x32000
 MAX_RETRIES = 1
 
 
@@ -135,18 +135,10 @@ def upload_firmware(port, baudrate, firmware_path):
             offset += len(payload)
             sequence += 1
 
-            # Debug Start
-            # print("\nDEBUG: First block transmitted")
-            # break
-            # Debug End
-
             progress = offset * 100 / firmware_size
 
-            print(
-                f"\rTransferred: {offset}/{firmware_size} "
-                f"({progress:.1f}%)",
-                end="",
-                flush=True
+            print(f"\rTransferred: {offset}/{firmware_size} " f"({progress:.1f}%)",
+                end="", flush=True
             )
 
         print()

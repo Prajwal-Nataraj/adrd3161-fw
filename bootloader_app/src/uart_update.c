@@ -16,7 +16,7 @@
 #define UART_DEVICE_NODE DT_CHOSEN(zephyr_console)
 
 #define APP_START_ADDR  0x10008000U
-#define APP_END_ADDR    0x1003C000U
+#define APP_END_ADDR    0x1003A000U
 #define APP_MAX_SIZE    (APP_END_ADDR - APP_START_ADDR)
 
 #define RX_BUFFER_SIZE       64U

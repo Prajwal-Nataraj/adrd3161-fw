@@ -17,7 +17,12 @@
 
         program_partition: partition@8000 {
             label = "program";
-            reg = <0x8000 0x34000>;
+            reg = <0x8000 0x32000>;
+        };
+
+        metadata_partition: partition@3a000 {
+            label = "metadata";
+            reg = <0x3a000 0x2000>;
         };
 
         storage_partition: partition@3c000 {
@@ -28,7 +33,7 @@
         /* Inform linker: */
         memory@10008000 {
             compatible = "zephyr,memory-region";
-            reg = <0x10008000 0x34000>;
+            reg = <0x10008000 0x32000>;
             zephyr,memory-region = "FLASH";
         };
 

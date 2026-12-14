@@ -11,7 +11,12 @@
 
         program_partition: partition@8000 {
             label = "program";
-            reg = <0x8000 0x34000>;
+            reg = <0x8000 0x32000>;
+        };
+
+        metadata_partition: partition@3a000 {
+            label = "metadata";
+            reg = <0x3a000 0x2000>;
         };
 
         storage_partition: partition@3c000 {
@@ -37,4 +42,22 @@
             label = "Boot Assert";
         };
     };
+};
+
+/* Disable peripherals not required by the bootloader */
+
+&can0 {
+    status = "disabled";
+};
+
+&i2c0 {
+    status = "disabled";
+};
+
+&tmc9660 {
+    status = "disabled";
+};
+
+&spi0 {
+    status = "disabled";
 };
