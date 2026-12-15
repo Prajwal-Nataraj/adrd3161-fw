@@ -20,10 +20,11 @@
 #define RAM_END         0x20014000U
 
 #define TEST_FIRMWARE_SIZE  118384U
-#define TEST_FIRMWARE_CRC   0x9AE503E7
+#define TEST_FIRMWARE_CRC   0x9AE503E7U
 
-#define RUN_METADATA_WRITE_TEST  0
-#define RUN_METADATA_COMMIT_TEST 0
+#define RUN_METADATA_WRITE_TEST         0
+#define RUN_METADATA_COMMIT_TEST        0
+#define RUN_METADATA_INVALIDATION_TEST  0
 
 
 typedef void (*app_entry_t)(void);
@@ -171,6 +172,21 @@ static void enter_update_mode(void)
         uart_update_mode();
         return;
     }
+
+#if RUN_METADATA_INVALIDATION_TEST
+
+    printk("\r\n=== Metadata Invalidation Test ===\r\n");
+
+    if (firmware_metadata_invalidate())
+    {
+        printk("METADATA INVALIDATION TEST: PASS\r\n");
+    }
+    else
+    {
+        printk("METADATA INVALIDATION TEST: FAIL\r\n");
+    }
+
+#endif
 
 #if RUN_METADATA_COMMIT_TEST
 

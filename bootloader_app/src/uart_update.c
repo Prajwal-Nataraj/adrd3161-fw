@@ -11,6 +11,8 @@
 #include <string.h>
 #include <inttypes.h>
 
+#include "flash_update.h"
+#include "firmware_metadata.h"
 #include "uart_update.h"
 
 #define UART_DEVICE_NODE DT_CHOSEN(zephyr_console)
@@ -146,8 +148,13 @@ static void process_start_command(const char *command)
     uint32_t crc = 0;
     char extra;
 
-    int parsed = sscanf(command, "START %" SCNu32 " %" SCNx32 " %c",
-                        &size, &crc, &extra);
+    int parsed = sscanf(
+        command,
+        "START %" SCNu32 " %" SCNx32 " %c",
+        &size,
+        &crc,
+        &extra
+    );
 
     if (parsed != 2)
     {
@@ -161,13 +168,57 @@ static void process_start_command(const char *command)
         return;
     }
 
+    /*
+     * Only accept START when idle.
+     *
+     * After a failed or interrupted transfer,
+     * reset the MCU before starting again.
+     */
+    if (firmware_info.state != UPDATE_IDLE)
+    {
+        uart_send_string("ERROR RESET_REQUIRED\r\n");
+        return;
+    }
+
+    if (!flash_update_init() ||
+        !firmware_metadata_init())
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR FLASH_INIT\r\n");
+        return;
+    }
+
+    /*
+     * Invalidate the previous firmware BEFORE
+     * erasing the application.
+     */
+    if (!firmware_metadata_invalidate())
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR METADATA_INVALIDATE\r\n");
+        return;
+    }
+
+    /*
+     * Erase application flash.
+     *
+     * The bootloader and storage partitions
+     * must remain untouched.
+     */
+    if (!flash_update_erase())
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR FLASH_ERASE\r\n");
+        return;
+    }
+
     reset_update_state();
 
     firmware_info.firmware_size = size;
     firmware_info.firmware_crc = crc;
 
-    firmware_info.running_crc = 0U;
     firmware_info.received_size = 0U;
+    firmware_info.running_crc = 0U;
     firmware_info.expected_sequence = 0U;
 
     firmware_info.state = UPDATE_RECEIVING;
@@ -188,100 +239,149 @@ static void process_start_command(const char *command)
 
 static void process_data_command(void)
 {
+    uint16_t sequence;
+    uint16_t payload_length;
+
+    uint32_t received_crc;
+    uint32_t calculated_crc;
+
     if (firmware_info.state != UPDATE_RECEIVING)
     {
         uart_send_string("ERROR NOT_READY\r\n");
         return;
     }
 
-    /*
-     * Tell the PC that the bootloader is ready
-     * to receive the binary packet.
-     */
     uart_send_string("DATA_READY\r\n");
 
     /*
-     * First receive sequence and payload length.
+     * Receive packet header.
      */
-    if (!uart_receive_exact(packet_buffer,
-                            PACKET_HEADER_SIZE,
-                            PACKET_TIMEOUT_MS))
+    if (!uart_receive_exact(
+            packet_buffer,
+            PACKET_HEADER_SIZE,
+            PACKET_TIMEOUT_MS))
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR PACKET_TIMEOUT\r\n");
         return;
     }
 
-    uint16_t sequence = read_u16_le(&packet_buffer[0]);
-    uint16_t payload_length = read_u16_le(&packet_buffer[2]);
+    sequence = read_u16_le(&packet_buffer[0]);
 
-    if ((payload_length == 0U) || (payload_length > BLOCK_SIZE))
+    payload_length = read_u16_le(&packet_buffer[2]);
+
+    if ((payload_length == 0U) ||
+        (payload_length > BLOCK_SIZE))
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR BLOCK_SIZE\r\n");
         return;
     }
 
     /*
-     * Receive payload and CRC32.
+     * Receive payload and packet CRC.
      */
     if (!uart_receive_exact(
             &packet_buffer[PACKET_HEADER_SIZE],
             payload_length + PACKET_CRC_SIZE,
             PACKET_TIMEOUT_MS))
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR PACKET_TIMEOUT\r\n");
         return;
     }
 
-    uint32_t received_crc = read_u32_le(
-            &packet_buffer[PACKET_HEADER_SIZE +
-                           payload_length]);
+    received_crc = read_u32_le(
+        &packet_buffer[
+            PACKET_HEADER_SIZE + payload_length
+        ]
+    );
 
-    uint32_t calculated_crc = crc32_ieee(
-            packet_buffer,
-            PACKET_HEADER_SIZE + payload_length);
+    calculated_crc = crc32_ieee(
+        packet_buffer,
+        PACKET_HEADER_SIZE + payload_length
+    );
 
     if (received_crc != calculated_crc)
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR BLOCK_CRC\r\n");
         return;
     }
 
     /*
-     * Handle retransmission of the previous block.
+     * Strict sequential transfer.
+     *
+     * No retries during this first
+     * flash-programming implementation.
      */
-    if ((firmware_info.expected_sequence > 0U) &&
-        (sequence == (uint16_t)(firmware_info.expected_sequence - 1U)))
-    {
-        uart_send_string("DATA_OK\r\n");
-        return;
-    }
-
     if (sequence != firmware_info.expected_sequence)
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR SEQUENCE\r\n");
         return;
     }
 
     if (payload_length >
-       (firmware_info.firmware_size - firmware_info.received_size))
+        firmware_info.firmware_size -
+        firmware_info.received_size)
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR SIZE_OVERFLOW\r\n");
         return;
     }
 
     /*
-     * Update running firmware CRC.
-     *
-     * No flash programming occurs here.
+     * Every non-final block must contain
+     * exactly 256 bytes.
      */
-    firmware_info.running_crc = crc32_ieee_update(
+    if ((firmware_info.received_size + payload_length <
+         firmware_info.firmware_size) &&
+        (payload_length != BLOCK_SIZE))
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR BLOCK_LENGTH\r\n");
+        return;
+    }
+
+    /*
+     * Program the block into application flash.
+     *
+     * The function verifies the written bytes
+     * before returning success.
+     */
+    if (!flash_update_write_verify(
+            firmware_info.received_size,
+            &packet_buffer[PACKET_HEADER_SIZE],
+            payload_length))
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR FLASH_WRITE\r\n");
+        return;
+    }
+
+    /*
+     * Update the running CRC only after
+     * successful flash programming.
+     */
+    firmware_info.running_crc =
+        crc32_ieee_update(
             firmware_info.running_crc,
             &packet_buffer[PACKET_HEADER_SIZE],
-            payload_length);
+            payload_length
+        );
 
     firmware_info.received_size += payload_length;
+
     firmware_info.expected_sequence++;
 
+    /*
+     * DATA_OK now means:
+     *
+     * Packet CRC passed.
+     * Flash write succeeded.
+     * Flash readback matched.
+     */
     uart_send_string("DATA_OK\r\n");
 }
 
@@ -301,16 +401,75 @@ static void process_finish_command(void)
     if (firmware_info.received_size !=
         firmware_info.firmware_size)
     {
+        firmware_info.state = UPDATE_ERROR;
         uart_send_string("ERROR INCOMPLETE\r\n");
         return;
     }
 
+    /*
+     * Verify the CRC calculated during UART
+     * reception.
+     */
     if (firmware_info.running_crc !=
         firmware_info.firmware_crc)
     {
         firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR TRANSFER_CRC\r\n");
+        return;
+    }
 
-        uart_send_string("ERROR FIRMWARE_CRC\r\n");
+    /*
+     * Independently verify the actual
+     * application bytes stored in flash.
+     */
+    if (!flash_update_verify_crc(
+            firmware_info.firmware_size,
+            firmware_info.firmware_crc))
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR FLASH_CRC\r\n");
+        return;
+    }
+
+    /*
+     * Check the newly programmed vector table.
+     *
+     * These are basic plausibility checks.
+     */
+    uint32_t app_sp =
+        *(volatile uint32_t *)APP_START_ADDR;
+
+    uint32_t app_reset =
+        *(volatile uint32_t *)(APP_START_ADDR + 4U);
+
+    bool stack_valid =
+        (app_sp >= 0x20000000U) &&
+        (app_sp <= 0x20014000U) &&
+        ((app_sp & 0x7U) == 0U);
+
+    bool reset_valid =
+        ((app_reset & 1U) != 0U) &&
+        ((app_reset & ~1U) >= APP_START_ADDR) &&
+        ((app_reset & ~1U) <
+         APP_START_ADDR + firmware_info.firmware_size);
+
+    if (!stack_valid || !reset_valid)
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR APP_VECTOR\r\n");
+        return;
+    }
+
+    /*
+     * Commit valid metadata only after
+     * every verification has passed.
+     */
+    if (!firmware_metadata_commit(
+            firmware_info.firmware_size,
+            firmware_info.firmware_crc))
+    {
+        firmware_info.state = UPDATE_ERROR;
+        uart_send_string("ERROR METADATA_COMMIT\r\n");
         return;
     }
 
@@ -345,8 +504,15 @@ static void process_command(const char *command)
     }
     else if (strcmp(command, "ABORT") == 0)
     {
-        reset_update_state();
-        uart_send_string("ABORT_OK\r\n");
+        if (firmware_info.state == UPDATE_IDLE)
+        {
+            uart_send_string("ABORT_OK\r\n");
+        }
+        else
+        {
+            firmware_info.state = UPDATE_ERROR;
+            uart_send_string("ABORTED RESET_REQUIRED\r\n");
+        }
     }
     else
     {

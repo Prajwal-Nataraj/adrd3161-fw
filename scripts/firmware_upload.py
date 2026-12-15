@@ -12,26 +12,54 @@ APP_MAX_SIZE = 0x32000
 MAX_RETRIES = 1
 
 
-def read_response(ser, timeout=3.0):
+def read_response(ser, timeout=30.0):
     deadline = time.monotonic() + timeout
 
+    protocol_responses = {
+        "READY",
+        "START_OK",
+        "DATA_READY",
+        "DATA_OK",
+        "TRANSFER_SUCCESS",
+        "ABORT_OK",
+    }
+
     while time.monotonic() < deadline:
+
         response = ser.readline().decode(
-            "ascii", errors="replace"
+            "ascii",
+            errors="replace"
         ).strip()
 
-        if response:
-            print("MCU:", response)
+        if not response:
+            continue
+
+        print("MCU:", response)
+
+        # Bootloader error responses must be handled.
+        if response.startswith("ERROR ") or response.startswith("ABORTED"):
             return response
 
-    raise TimeoutError("No response from bootloader")
+        # Return only recognized protocol responses.
+        if response in protocol_responses:
+            return response
+
+        # Everything else is diagnostic output.
+        # Keep reading until a protocol response arrives.
+
+    raise TimeoutError(
+        "Timeout waiting for bootloader response"
+    )
 
 
-def send_command(ser, command, expected):
+def send_command(ser, command, expected, timeout=30.0):
+
+    # CR-only termination is important.
+    # CR-LF previously caused binary packet misalignment.
     ser.write((command + "\r").encode("ascii"))
     ser.flush()
 
-    response = read_response(ser)
+    response = read_response(ser, timeout=timeout)
 
     if response != expected:
         raise RuntimeError(
@@ -146,11 +174,11 @@ def upload_firmware(port, baudrate, firmware_path):
         send_command(
             ser,
             "FINISH",
-            "TRANSFER_SUCCESS"
+            "TRANSFER_SUCCESS",
+            timeout=60.0
         )
 
         print("Firmware transfer verified successfully.")
-        print("No flash memory was modified.")
 
 
 if __name__ == "__main__":

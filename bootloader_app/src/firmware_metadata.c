@@ -384,3 +384,81 @@ bool firmware_image_is_valid(void)
 
     return true;
 }
+
+/*
+ * Invalidate the currently installed firmware metadata.
+ *
+ * This function erases ONLY the metadata partition.
+ *
+ * It does not erase:
+ * - Bootloader
+ * - Application
+ * - Application storage
+ *
+ * After successful invalidation, the bootloader
+ * must refuse to boot the application until new
+ * valid metadata has been committed.
+ */
+bool firmware_metadata_invalidate(void)
+{
+    firmware_metadata_t metadata;
+    int ret;
+
+    if (!metadata_initialized || metadata_area == NULL)
+    {
+        printk("METADATA: Not initialized\r\n");
+        return false;
+    }
+
+    /*
+     * Verify partition boundaries before erasing.
+     */
+    if ((metadata_area->fa_off != METADATA_EXPECTED_OFFSET) ||
+        (metadata_area->fa_size != METADATA_EXPECTED_SIZE))
+    {
+        printk("METADATA: Invalid partition boundaries\r\n");
+        return false;
+    }
+
+    printk("METADATA: Invalidating firmware\r\n");
+
+    /*
+     * Erase the complete metadata sector.
+     *
+     * Offset 0 is relative to metadata partition.
+     */
+    ret = flash_area_erase(
+        metadata_area,
+        0,
+        METADATA_EXPECTED_SIZE
+    );
+
+    if (ret != 0)
+    {
+        printk("METADATA: Erase failed (%d)\r\n", ret);
+        return false;
+    }
+
+    /*
+     * Read metadata back from flash.
+     */
+    if (!firmware_metadata_read(&metadata))
+    {
+        printk("METADATA: Readback failed\r\n");
+        return false;
+    }
+
+    /*
+     * Confirm that the erased metadata cannot
+     * be interpreted as a valid firmware record.
+     */
+    if (firmware_metadata_is_valid(&metadata))
+    {
+        printk("METADATA: Invalidation verification failed\r\n");
+        return false;
+    }
+
+    printk("METADATA: Firmware invalidated successfully\r\n");
+
+    return true;
+}

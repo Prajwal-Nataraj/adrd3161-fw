@@ -32,5 +32,6 @@ bool firmware_metadata_commit(
 );
 
 bool firmware_image_is_valid(void);
+bool firmware_metadata_invalidate(void);
 
 #endif // FIRMWARE_METADATA_H
